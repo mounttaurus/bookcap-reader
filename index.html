@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141414">
+<title>Book-Capture リーダー</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css">
+<style>
+  header { position: sticky; top: 0; background: #141414; padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top));
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid #333; z-index: 1; }
+  h1 { font-size: 17px; margin: 0 auto 0 0; white-space: nowrap; }
+  .btn { color: #000; background: #f0a020; border: 0; border-radius: 4px; padding: 7px 14px; font: inherit; font-weight: bold; cursor: pointer; }
+  main { padding: 16px 16px 60px; }
+  #shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 44vw), 1fr)); gap: 14px; }
+  .book { position: relative; background: #242424; border-radius: 6px; overflow: hidden; cursor: pointer; }
+  .book:hover { outline: 1px solid #f0a020; }
+  .cover { aspect-ratio: 16 / 10; background: #111 center / contain no-repeat; }
+  .meta { padding: 8px 10px 10px; }
+  .name { font-weight: bold; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+  .sub { color: #999; font-size: 12px; margin-top: 4px; }
+  .prog { height: 3px; background: #333; margin-top: 6px; }
+  .prog > div { height: 100%; background: #f0a020; }
+  .del { position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,.6); color: #eee; border: 1px solid #555; border-radius: 4px;
+    padding: 2px 8px; cursor: pointer; font: inherit; }
+  #drop { display: none; position: fixed; inset: 0; background: rgba(240,160,32,.15); border: 3px dashed #f0a020; z-index: 5;
+    align-items: center; justify-content: center; font-size: 20px; }
+  body.dragging #drop { display: flex; }
+  .empty { color: #999; line-height: 1.9; max-width: 640px; }
+  #status { color: #999; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="shelfView">
+  <header>
+    <h1>📚 Book-Capture リーダー</h1>
+    <span id="status"></span>
+    <button class="btn" id="add">＋ PDF を開く</button>
+    <input id="file" type="file" accept=".pdf,application/pdf" multiple hidden>
+  </header>
+  <main><div id="shelf"></div></main>
+  <div id="drop">ここに PDF を落とす</div>
+</div>
+<script type="module">
+// 本棚：開いた PDF を端末の中（IndexedDB）にしまっておき、次からは選び直さずに開ける。外へは何も送らない。
+import { startReader } from "./reader-core.js";
+import { openPdf, pdfSource } from "./pdf-source.js";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const mb = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)}MB`;
+
+// ---- IndexedDB：books＝一覧用の軽い情報、files＝PDF 本体 ----
+const dbp = new Promise((res, rej) => {
+  const r = indexedDB.open("bookcap-shelf", 1);
+  r.onupgradeneeded = () => { r.result.createObjectStore("books", { keyPath: "id" }); r.result.createObjectStore("files"); };
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+async function tx(stores, mode, fn) {
+  const db = await dbp;
+  return new Promise((res, rej) => {
+    const t = db.transaction(stores, mode);
+    const out = fn(...[].concat(stores).map((s) => t.objectStore(s)));
+    t.oncomplete = () => res(out && "result" in out ? out.result : out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error("保存できませんでした（端末の空き容量が足りない可能性があります）"));
+  });
+}
+const allBooks = () => tx("books", "readonly", (s) => s.getAll());
+const getFile = (id) => tx("files", "readonly", (s) => s.get(id));
+
+const params = new URLSearchParams(location.hash.slice(1));
+const bookId = params.get("b");
+addEventListener("hashchange", () => { if (new URLSearchParams(location.hash.slice(1)).get("b") !== bookId) location.reload(); });
+
+if (bookId) openBook(bookId); else showShelf();
+
+// ---- 読む ----
+async function openBook(id) {
+  $("shelfView").remove();
+  document.body.insertAdjacentHTML("beforeend", `<div id="loading" style="padding:40px;color:#aaa">開いています…</div>`);
+  try {
+    const [meta] = (await allBooks()).filter((b) => b.id === id);
+    const blob = await getFile(id);
+    if (!meta || !blob) throw new Error("本棚にありません（消されたか、別の端末・ブラウザの本棚です）");
+    const doc = await openPdf(await blob.arrayBuffer());
+    const src = await pdfSource(doc, { storeKey: `bookcap:pdf:${id}`, name: meta.name, backHref: "./" });
+    $("loading").remove();
+    tx("books", "readwrite", (s) => s.put({ ...meta, pages: doc.numPages, opened: Date.now() }));
+    startReader(src);
+  } catch (e) {
+    $("loading").innerHTML = `開けませんでした：${esc(e.message)}<br><br><a href="./" style="color:#f0a020">← 本棚へ</a>`;
+  }
+}
+
+// ---- 本棚 ----
+async function showShelf() {
+  document.body.classList.remove("reading");
+  const books = (await allBooks()).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
+  $("shelf").innerHTML = books.length ? books.map((b) => {
+    const pos = localStorage.getItem(`bookcap:pdf:${b.id}:pos`);
+    const pct = pos === null || !b.pages ? 0 : Math.round(((+pos + 1) / b.pages) * 100);
+    const state = pos === null ? "未読" : `${+pos + 1} / ${b.pages}（${pct}%）`;
+    return `<div class="book" data-id="${esc(b.id)}">
+      <div class="cover" style="background-image:url('${b.thumb || ""}')"></div>
+      <button class="del" data-del="${esc(b.id)}" title="本棚から消す">🗑</button>
+      <div class="meta"><div class="name">${esc(b.name)}</div><div class="sub">${state}・${mb(b.size)}</div>
+      <div class="prog"><div style="width:${pct}%"></div></div></div></div>`;
+  }).join("") : `<div class="empty">まだ本がありません。<br>
+    「＋ PDF を開く」で Book-Capture で作った PDF（<code>&lt;本ID&gt;_ocr_jpeg.pdf</code> がおすすめ。スマホで縦書きの本は <code>_phone.pdf</code> も）を選ぶと、
+    この端末の中にしまって次からはすぐ開けます。PC では画面に PDF を落としても開けます。<br>
+    PDF はこの端末の中だけで開き、どこにも送りません。</div>`;
+  $("shelf").querySelectorAll(".book").forEach((el) => {
+    el.onclick = (e) => {
+      const del = e.target.closest("[data-del]");
+      if (del) { e.stopPropagation(); removeBook(del.dataset.del); return; }
+      location.hash = `b=${encodeURIComponent(el.dataset.id)}`;
+    };
+  });
+  const est = await navigator.storage?.estimate?.().catch(() => null);
+  $("status").textContent = est ? `${books.length}冊・${mb(est.usage || 0)} 使用` : `${books.length}冊`;
+}
+
+async function removeBook(id) {
+  const [b] = (await allBooks()).filter((x) => x.id === id);
+  if (!b || !confirm(`「${b.name}」を本棚から消しますか？\n（この端末にしまった PDF を消します。元のファイルは消えません。読んだ位置・しおりも消えます）`)) return;
+  await tx(["books", "files"], "readwrite", (books, files) => { books.delete(id); files.delete(id); });
+  for (const k of Object.keys(localStorage)) if (k.startsWith(`bookcap:pdf:${id}:`)) localStorage.removeItem(k);
+  showShelf();
+}
+
+// ---- 追加：ファイル選択・ドラッグ＆ドロップ ----
+async function addFiles(files) {
+  const pdfs = [...files].filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+  if (!pdfs.length) { alert("PDF ファイルを選んでください"); return; }
+  navigator.storage?.persist?.().catch(() => {});  // ブラウザが容量不足のときに勝手に消さないよう頼む
+  const have = await allBooks();
+  let last = null;
+  for (const [k, f] of pdfs.entries()) {
+    $("status").textContent = `取り込み中… ${k + 1} / ${pdfs.length}：${f.name}`;
+    try {
+      const same = have.find((b) => b.file === f.name && b.size === f.size);
+      const id = same?.id || (crypto.randomUUID?.() || `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`);
+      // 表紙の縮小画像と書名（PDF の中の書名があればそれ）
+      const doc = await openPdf(await f.arrayBuffer());
+      const title = (await doc.getMetadata().catch(() => null))?.info?.Title?.trim();
+      const page = await doc.getPage(1);
+      const vp1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 480 / vp1.width });
+      const c = document.createElement("canvas");
+      c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+      await page.render({ canvas: c, canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      const meta = { id, file: f.name, name: title || f.name.replace(/\.pdf$/i, ""), size: f.size, pages: doc.numPages,
+                     added: Date.now(), thumb: c.toDataURL("image/jpeg", 0.75) };
+      await (doc.loadingTask?.destroy?.() ?? doc.destroy?.());  // 表紙を作ったら閉じてメモリを返す（版により呼び方が違う）
+      await tx(["books", "files"], "readwrite", (books, files) => { books.put(meta); files.put(f, id); });
+      last = id;
+    } catch (e) { alert(`${f.name} を取り込めませんでした：${e.message}`); }
+  }
+  if (pdfs.length === 1 && last) location.hash = `b=${encodeURIComponent(last)}`; else showShelf();
+}
+if (!bookId) {
+  $("add").onclick = () => $("file").click();
+  $("file").onchange = () => { addFiles($("file").files); $("file").value = ""; };
+  addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
+  addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+  addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("dragging"); addFiles(e.dataTransfer.files); });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+/* Book-Capture の Kindle 風ビューワー：画面の見た目（方式A＝ローカルサーバー版・方式B＝Webページ版で共通） */
+:root { --bar: rgba(20, 20, 20, .92); --fg: #eee; --muted: #aaa; --accent: #f0a020; }
+html, body { margin: 0; height: 100%; background: #1b1b1b; color: var(--fg);
+  font: 14px/1.4 "Yu Gothic UI", "Meiryo", "Hiragino Sans", system-ui, sans-serif; }
+body.reading { overflow: hidden; overscroll-behavior: none; }
+#stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  user-select: none; -webkit-user-select: none; touch-action: none; overflow: hidden; }
+body.zoomed #stage { cursor: grab; }
+body.zoomed.panning #stage { cursor: grabbing; }
+/* 紙：ページとハイライトを重ねて、拡大・移動はまとめて動かす */
+#sheet { position: relative; line-height: 0; transform-origin: center center; }
+#sheet > .page { max-width: 100vw; max-height: 100dvh; display: block; -webkit-user-drag: none; }
+body.invert #sheet > .page { filter: invert(1) hue-rotate(180deg); }
+#marks { position: absolute; inset: 0; pointer-events: none; }
+#marks div { position: absolute; background: rgba(255, 190, 0, .35); outline: 2px solid rgba(240, 160, 32, .9);
+  border-radius: 2px; }
+.bar { position: fixed; left: 0; right: 0; background: var(--bar); padding: 8px 12px; display: flex;
+  align-items: center; gap: 8px; transition: opacity .2s; opacity: 0; pointer-events: none; z-index: 2; }
+body.ui .bar { opacity: 1; pointer-events: auto; }
+#top { top: 0; padding-top: max(8px, env(safe-area-inset-top)); }
+#bottom { bottom: 0; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+#title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: bold; }
+.bar a, .bar button, #side button { color: var(--fg); background: #333; border: 1px solid #555; border-radius: 4px;
+  padding: 4px 10px; font: inherit; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.bar a:hover, .bar button:hover { background: #444; }
+.bar button.on { background: #5a4410; border-color: var(--accent); }
+#slider { flex: 1; min-width: 60px; accent-color: var(--accent); }
+#where { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#zoom { min-width: 4.5em; }
+#msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted);
+  pointer-events: none; padding: 20px; text-align: center; }
+.pop { position: fixed; right: 12px; top: 52px; max-width: calc(100vw - 24px); background: var(--bar); padding: 10px 14px;
+  border-radius: 6px; line-height: 1.8; display: none; z-index: 3; }
+.pop.show { display: block; }
+kbd { background: #333; border: 1px solid #555; border-radius: 3px; padding: 0 5px; }
+/* 検索・しおりの引き出し */
+#side { position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 100vw); background: #181818;
+  border-left: 1px solid #333; z-index: 4; display: none; flex-direction: column; }
+#side.show { display: flex; }
+#side .head { display: flex; gap: 6px; padding: 10px; padding-top: max(10px, env(safe-area-inset-top)); border-bottom: 1px solid #333; }
+#q { flex: 1; min-width: 0; background: #2a2a2a; color: var(--fg); border: 1px solid #555; border-radius: 4px;
+  padding: 5px 8px; font: inherit; }
+#side .body { overflow: auto; flex: 1; padding: 0 0 20px; }
+#side h4 { margin: 12px 10px 4px; color: var(--muted); font-weight: normal; }
+.item { padding: 7px 10px; border-bottom: 1px solid #2a2a2a; cursor: pointer; }
+.item:hover { background: #262626; }
+.item.cur { background: #3a2f12; }
+.item .w { color: var(--muted); font-size: 12px; }
+mark { background: var(--accent); color: #000; }
+.note { color: var(--muted); padding: 6px 10px; }
+/* 狭い画面（スマホ）：ボタンを絵だけにして1行に収める */
+@media (max-width: 640px) {
+  .bar { gap: 5px; padding-left: 8px; padding-right: 8px; }
+  .bar a, .bar button { padding: 4px 7px; }
+  .wide { display: none; }
+  #helpBtn { display: none; }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Book-Capture リーダー",
+  "short_name": "BC リーダー",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1b1b",
+  "theme_color": "#141414",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

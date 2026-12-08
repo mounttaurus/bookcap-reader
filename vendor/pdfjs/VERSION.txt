@@ -1,0 +1,1 @@
+pdfjs-dist 6.5.438 (https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz, sha512 一致を確認, 2026-12-08). build/pdf*.min.mjs, cmaps, standard_fonts, iccs, wasm(quickjs除く) のみ同梱
